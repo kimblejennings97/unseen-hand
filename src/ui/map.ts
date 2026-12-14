@@ -8,6 +8,7 @@ import { RES_INFO, type ResKey } from '../engine/types';
 import { bus, clamp, dayToDate } from '../engine/util';
 import { colorScale } from './dom';
 import { Fx } from './fx';
+import { FrontLayer } from './fronts';
 
 export type MapMode = 'political' | 'relations' | 'alliances' | 'economy' | 'stability' | 'resources' | 'war';
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -29,6 +30,7 @@ export class WorldMap {
   hovered: string | null = null;
   W = 0; H = 0; dpr = 1;
   fx: Fx;
+  fronts: FrontLayer;
   night!: SVGPathElement;
   occG!: SVGGElement; auraG!: SVGGElement; selG!: SVGGElement; hoverG!: SVGGElement;
   labelPts: { code: string; key: string; x: number; y: number; size: number; major: boolean }[] = [];
@@ -37,6 +39,7 @@ export class WorldMap {
   constructor(root: HTMLElement) {
     this.root = root;
     this.fx = new Fx(this);
+    this.fronts = new FrontLayer(this);
     this.build();
     window.addEventListener('resize', () => this.resize());
     bus.on('mapdirty', () => this.recolor());
@@ -213,55 +216,8 @@ export class WorldMap {
   drawSel() { this.clonePaths(this.selG, this.selected && this.selected !== G.player ? this.selected : '', 'sel-path'); }
   drawHover() { this.clonePaths(this.hoverG, this.hovered ? G.owner[this.hovered] : '', 'hover-path'); }
 
-  drawOccupation() {
-    const defs = this.svg.querySelector('defs')!;
-    this.occG.innerHTML = '';
-    const done = new Set<string>();
-    for (const code in G.nations) {
-      const n = G.nations[code];
-      if (!n.alive) continue;
-      // collect who holds this nation's land
-      const holders: Record<string, number> = { ...n.ceded };
-      for (const w of G.wars) for (const f of w.fronts) {
-        if (f.d === code && f.control > 0.5) holders[f.a] = (holders[f.a] || 0) + f.control;
-        if (f.a === code && f.control < -0.5) holders[f.d] = (holders[f.d] || 0) - f.control;
-      }
-      const entries = Object.entries(holders).filter(([, v]) => v > 0.5);
-      if (!entries.length) continue;
-      let main: Territory | null = null;
-      for (const t of TERRITORIES) if (G.owner[t.key] === code && (!main || t.area > main.area)) main = t;
-      if (!main || done.has(main.key)) continue;
-      done.add(main.key);
-      const src = this.paths.get(main.key)!;
-      const bb = src.getBBox();
-      const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2, R = Math.hypot(bb.width, bb.height) / 2;
-      const clipId = 'clip-' + main.key.replace(/[^\w]/g, '');
-      if (!defs.querySelector('#' + clipId)) {
-        const cp = document.createElementNS(SVGNS, 'clipPath'); cp.id = clipId;
-        cp.appendChild(src.cloneNode());
-        defs.appendChild(cp);
-      }
-      let offset = 0;
-      entries.sort((a, b) => b[1] - a[1]).forEach(([holder, pct]) => {
-        const H = N(holder); if (!H) return;
-        const hc = this.centroidOf(holder);
-        const [hx, hy] = this.P(hc);
-        const ang = Math.atan2(hy - cy, hx - cx) * 180 / Math.PI;
-        const pid = 'hatch-' + holder;
-        if (!defs.querySelector('#' + pid)) {
-          defs.insertAdjacentHTML('beforeend', `<pattern id="${pid}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="${H.color}" opacity=".35"/><line x1="0" y1="0" x2="0" y2="5" stroke="${H.color}" stroke-width="2.6"/></pattern>`);
-        }
-        const frac = clamp(pct / 100, 0, 1);
-        const x0 = R - 2 * R * clamp(offset + frac, 0, 1), x1 = R - 2 * R * offset;
-        offset += frac;
-        const war = !n.ceded[holder] || pct > (n.ceded[holder] || 0) + 0.5;
-        this.occG.insertAdjacentHTML('beforeend', `<g clip-path="url(#${clipId})"><g transform="translate(${cx},${cy}) rotate(${ang})">
-          <rect x="${x0}" y="${-R * 1.5}" width="${x1 - x0 + R * 0.05}" height="${R * 3}" fill="url(#${pid})"/>
-          ${war ? `<line class="frontline" x1="${x0}" y1="${-R * 1.5}" x2="${x0}" y2="${R * 1.5}"/>` : ''}
-        </g></g>`);
-      });
-    }
-  }
+  // occupation and fronts are drawn live on the canvas by FrontLayer (see fronts.ts)
+  drawOccupation() { this.occG.innerHTML = ''; }
 
   select(code: string | null) {
     this.selected = code;
@@ -300,8 +256,10 @@ export class WorldMap {
       c.clearRect(0, 0, this.W, this.H);
       c.setTransform(d * t.k, 0, 0, d * t.k, d * t.x, d * t.y);
       if (G) {
+        this.fronts.draw(c, time, t.k);
         this.fx.drawWorld(c, time, t.k);
         this.drawLabels(c, t.k);
+        this.fronts.drawLabels();
       }
       c.setTransform(d, 0, 0, d, 0, 0);
       this.fx.drawScreen(c, time);

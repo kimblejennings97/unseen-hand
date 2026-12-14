@@ -190,10 +190,6 @@ export class Fx {
       c.setLineDash([6 / k, 5 / k]); c.lineDashOffset = -time / 30 / k;
       c.beginPath(); c.moveTo(from[0], from[1]); c.lineTo(to[0], to[1]); c.stroke(); c.setLineDash([]);
       arrowHead(c, from as any, to as any, (mine ? 7 : 5) / k, `rgba(${col},.95)`);
-      // flickering front glow
-      const fl = 0.6 + 0.4 * Math.sin(time / 90 + fx);
-      c.fillStyle = `rgba(255,140,60,${0.35 * fl})`;
-      c.beginPath(); c.arc(fx, fy, (6 + fl * 3) / k, 0, 7); c.fill();
       if (f.naval) { c.font = `${10 / k}px sans-serif`; c.fillText('⚓', fx, fy - 9 / k); }
     }
     // effects
