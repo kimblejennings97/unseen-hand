@@ -99,7 +99,9 @@ export function buildHud(map: WorldMap, onSave: () => void, onQuit: () => void) 
     if (d && !e.ctrlKey) openPanel(d.id);
   });
   // --- tooltips
+  // tooltip + hover card live on <body> so they float above panels and dialogs (the HUD is its own lower stacking layer)
   const tip = $('#tooltip');
+  document.body.appendChild(tip);
   document.addEventListener('mouseover', e => {
     const t = (e.target as HTMLElement).closest('[data-tip],[data-tip-fn]') as HTMLElement | null;
     if (!t) { tip.classList.remove('on'); return; }
@@ -107,10 +109,10 @@ export function buildHud(map: WorldMap, onSave: () => void, onQuit: () => void) 
     tip.classList.add('on');
     const r = t.getBoundingClientRect();
     tip.style.left = Math.min(innerWidth - 300, Math.max(8, r.left + r.width / 2 - 140)) + 'px';
-    tip.style.top = (r.bottom + 10 > innerHeight - 160 ? r.top - tip.offsetHeight - 10 : r.bottom + 10) + 'px';
+    tip.style.top = Math.max(8, r.bottom + 10 + tip.offsetHeight > innerHeight - 8 ? r.top - tip.offsetHeight - 10 : r.bottom + 10) + 'px';
   });
   // hover card for map
-  const hc = el(`<div id="hovercard"></div>`); hud.appendChild(hc);
+  const hc = el(`<div id="hovercard"></div>`); document.body.appendChild(hc);
   bus.on('hover', (h: any) => {
     if (!h) { hc.classList.remove('on'); return; }
     const n = N(h.code); if (!n) return;
